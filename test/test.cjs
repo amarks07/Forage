@@ -1,7 +1,7 @@
 // Runs the app in a page that plays the part of Haus Marks and Home Assistant.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
-const root = path.join(__dirname, '..', 'forage');
+const root = path.join(__dirname, '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const host = `<body style="margin:0;background:#dde"><script>
 const items=[['Milk'],['Eggs'],['Coffee','completed']].map(([summary,status='needs_action'],i)=>({uid:'u'+i,summary,status}));let list=items,n=9;window.calls=[];

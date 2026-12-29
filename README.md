@@ -4,7 +4,8 @@ One shopping list for the whole household. It runs inside [Haus Marks](https://g
 The list itself is Home Assistant's `todo.shopping_list`, so phones, wall displays and voice assistants all see the
 same items. nibble, the recipes app, can add a recipe's ingredients to it.
 
-`forage/` is the whole app: plain HTML, CSS and JavaScript, with no build step.
+The whole app is plain HTML, CSS and JavaScript at the top of this repo, with no build step. GitHub Pages serves it from
+`main`, so a push to `main` updates forage everywhere it's installed.
 
 **It needs a Haus Marks version with `GlassHouse.subscribeTodo`**
 ([pull request 28](https://github.com/amarks07/GlassHouseApp/pull/28), newer than 2.3.3). On an older version the
@@ -13,11 +14,9 @@ app says that Haus Marks needs an update.
 ## Set up the list
 
 1. **Home Assistant:** Settings → Devices & services → Add integration → **Shopping list**.
-2. Copy the `forage/` folder to `/config/www/glass-apps/forage/`. If `www` is new, restart
-   Home Assistant once.
-3. **Haus Marks:** Settings → Apps → Add an app → From a link:
-   `http://<your Home Assistant>:8123/local/glass-apps/forage/glasshouse-app.json`
-4. Use it as a tab, or as a dashboard tile (edit a dashboard → Add widget → App widget).
+2. **Haus Marks:** Settings → Apps → Add an app → From a link:
+   `https://amarks07.github.io/Forage/glasshouse-app.json`
+3. Use it as a tab, or as a dashboard tile (edit a dashboard → Add widget → App widget).
 
 ## Let recipes add to it
 
