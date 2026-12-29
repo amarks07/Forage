@@ -1,75 +1,112 @@
-// Runs the app in a page that plays the part of Haus Marks and Home Assistant.
+// Runs the real server and page against a stand-in for Home Assistant.
 const { chromium } = require('playwright');
-const http = require('http'), fs = require('fs'), path = require('path');
-const root = path.join(__dirname, '..');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
-const host = `<body style="margin:0;background:#dde"><script>
-const items=[['Milk'],['Eggs'],['Coffee','completed']].map(([summary,status='needs_action'],i)=>({uid:'u'+i,summary,status}));let list=items,n=9;window.calls=[];
-const page=new URLSearchParams(location.search);
-const f=document.createElement('iframe');f.src='/app/'+(page.get('p')||'index.html');f.style='border:0;width:100vw;height:98vh';document.body.append(f);
-const send=x=>f.contentWindow.postMessage({gh:1,...x},'*');const push=()=>send({event:'todo',payload:{entity_id:'todo.shopping_list',items:list}});
-addEventListener('message',({data:m})=>{const ok=(result=true)=>send({id:m.id,ok:true,result}),no=error=>send({id:m.id,ok:false,error});
-if(m.type==='ready')return ok({demo:false,theme:{scheme:'light',colors:{}}});
-if(m.type==='subscribeTodo'){if(page.get('fail'))return no(page.get('fail'));ok();return push()}
-if(m.type!=='callService')return ok();
-const {service,data}=m.payload;calls.push([service,data]);
-if(data.item==='Refuse me')return no('Home Assistant said no');
-if(service==='add_item')list=[...list,{uid:'u'+n++,summary:data.item,status:'needs_action'}];
-if(service==='update_item')list=list.map(i=>i.uid===data.item?{...i,status:data.status}:i);
-if(service==='remove_item')list=list.filter(i=>i.uid!==data.item);
-if(service==='remove_completed_items')list=list.filter(i=>i.status!=='completed');
-ok();push()})</script>`;
-const server = http.createServer((q, r) => {
-  const p = q.url.split('?')[0];
-  if (!p.startsWith('/app/')) return r.writeHead(200, { 'content-type': 'text/html' }).end(host);
-  const file = path.join(root, path.basename(p));
-  if (!fs.existsSync(file)) return r.writeHead(404).end();
-  r.writeHead(200, { 'content-type': types[path.extname(file)] }).end(fs.readFileSync(file));
-});
+const { WebSocketServer } = require('ws');
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const { spawn } = require('child_process');
+const app = path.join(__dirname, '..', 'forage');
 let bad = 0;
-const ok = (name, pass) => { if (!pass) bad++; console.log(pass ? 'ok  ' : 'FAIL', name); };
+const ok = (name, pass, x = '') => { if (!pass) bad++; console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : x); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* Home Assistant */
+let exists = false, items = [{ uid: 'a', summary: 'Milk', status: 'needs_action' }, { uid: 'b', summary: 'Eggs', status: 'needs_action' }], n = 0, flows = [], calls = [];
+const subs = new Set();
+const push = () => subs.forEach((s) => s.ws.send(JSON.stringify({ id: s.id, type: 'event', event: { items } })));
+const ha = http.createServer(async (q, r) => {
+  let b = ''; for await (const c of q) b += c;
+  flows.push([q.url, q.headers.authorization, b]);
+  const first = q.url.endsWith('/flow');
+  if (!first) exists = true;
+  r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(first ? { type: 'form', flow_id: 'f1' } : { type: 'create_entry' }));
+});
+new WebSocketServer({ server: ha }).on('connection', (ws) => {
+  ws.send(JSON.stringify({ type: 'auth_required' }));
+  ws.on('close', () => subs.forEach((s) => s.ws === ws && subs.delete(s)));
+  ws.on('message', (d) => {
+    const m = JSON.parse(d), done = (error) => ws.send(JSON.stringify({ id: m.id, type: 'result', success: !error, error }));
+    if (m.type === 'auth') return ws.send(JSON.stringify({ type: m.access_token === 'secret' ? 'auth_ok' : 'auth_invalid' }));
+    if (m.type === 'todo/item/subscribe') {
+      if (!exists) return done({ code: 'invalid_entity_id', message: 'To-do list entity not found' });
+      subs.add({ ws, id: m.id }); done(); return push();
+    }
+    calls.push([m.service, m.service_data, m.target.entity_id]);
+    const v = m.service_data.item;
+    if (v === 'Refuse me') return done({ code: 'x', message: 'Home Assistant said no' });
+    if (m.service === 'add_item') items = [...items, { uid: 'n' + n++, summary: v, status: 'needs_action' }];
+    if (m.service === 'update_item') items = items.map((i) => (i.uid === v ? { ...i, status: m.service_data.status } : i));
+    if (m.service === 'remove_item') items = items.filter((i) => !v.includes(i.uid));
+    if (m.service === 'remove_completed_items') items = items.filter((i) => i.status !== 'completed');
+    done(); push();
+  });
+});
+
 (async () => {
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${server.address().port}/`;
+  const lib = path.join(__dirname, 'shots'); fs.mkdirSync(lib, { recursive: true });
+  await new Promise((r) => ha.listen(0, '127.0.0.1', r));
+  const at = ha.address().port, options = path.join(os.tmpdir(), 'forage-options.json');
+  fs.writeFileSync(options, JSON.stringify({ list: 'todo.shopping_list' }));
+  const start = (port, more = {}) => spawn(process.execPath, [path.join(app, 'server.mjs')], { stdio: 'inherit', env: { ...process.env, PORT: port, HA_WS: `ws://127.0.0.1:${at}`, HA_API: `http://127.0.0.1:${at}/api`, SUPERVISOR_TOKEN: 'secret', ALLOWED_IP: '127.0.0.1', OPTIONS: options, ...more } });
+  const server = start(8471), shut = start(8472, { ALLOWED_IP: '172.30.32.2' });
+  await wait(900);
+  ok('other addresses are refused', (await fetch('http://127.0.0.1:8472/')).status === 403);
+  shut.kill();
+  ok('nothing outside the page folder', (await fetch('http://127.0.0.1:8471/..%2fserver.mjs')).status === 404 && (await fetch('http://127.0.0.1:8471/server.mjs')).status === 404);
+
+  // served under a long prefix, the way Home Assistant does it
+  const proxy = http.createServer((q, r) => {
+    const p = '/api/hassio_ingress/token';
+    if (!q.url.startsWith(p)) return r.writeHead(404).end();
+    q.pipe(http.request({ port: 8471, host: '127.0.0.1', path: q.url.slice(p.length), method: q.method, headers: q.headers }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }));
+  }).listen(8473);
+  const url = 'http://127.0.0.1:8473/api/hassio_ingress/token/';
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   const page = await browser.newPage({ viewport: { width: 412, height: 800 } });
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(9000);
   page.on('pageerror', (e) => ok('page error: ' + e.message, false));
-  const app = page.frameLocator('iframe');
-  const names = (l) => app.getByRole('list', { name: l }).getByRole('checkbox').allInnerTexts();
-
+  const names = (l) => page.getByRole('list', { name: l }).getByRole('checkbox').allInnerTexts();
   await page.goto(url);
-  await app.getByText('2 things to buy').waitFor();
-  const box = app.getByRole('textbox', { name: 'Add to the list' });
+  await page.getByRole('button', { name: 'Set it up for me' }).click();
+  await page.getByText('2 things to buy').waitFor();
+  ok('turns the list on', flows.length === 2 && flows[0][1] === 'Bearer secret' && flows[0][2].includes('shopping_list') && flows[1][0].endsWith('/flow/f1'), JSON.stringify(flows));
+
+  const box = page.getByRole('textbox', { name: 'Add to the list' });
   await box.fill('- 2 onions\n\n• 1 1/2 cups rice');
-  await app.getByRole('button', { name: 'Add' }).click();
-  await app.getByText('4 things to buy').waitFor();
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByText('4 things to buy').waitFor();
   ok('pasted lines become items', (await names('To buy')).join('|') === 'Milk|Eggs|2 onions|1 1/2 cups rice');
-  await app.getByRole('checkbox', { name: 'Milk' }).click();
-  await app.getByText('3 things to buy').waitFor();
+  await page.getByRole('checkbox', { name: 'Milk' }).click();
+  await page.getByText('3 things to buy').waitFor();
   ok('ticked item moves to the cart', (await names('In the cart')).includes('Milk'));
-  await app.getByRole('button', { name: 'Remove Eggs' }).click();
-  await app.getByText('2 things to buy').waitFor();
-  await app.getByRole('button', { name: 'Clear these' }).click();
-  await app.getByRole('list', { name: 'In the cart' }).waitFor({ state: 'hidden' });
+  await page.screenshot({ path: lib + '/phone.png' });
+
+  const two = await browser.newPage({ viewport: { width: 1100, height: 700 }, colorScheme: 'dark' });
+  await two.goto(url);
+  await two.getByText('3 things to buy').waitFor();
+  await two.screenshot({ path: lib + '/wall-dark.png' });
+  await page.getByRole('button', { name: 'Remove Eggs' }).click();
+  await two.getByText('2 things to buy').waitFor();
+  ok('another screen updates by itself', true);
+  await page.getByRole('button', { name: 'Clear these' }).click();
+  await page.getByRole('list', { name: 'In the cart' }).waitFor({ state: 'hidden' });
   ok('cart cleared', (await names('To buy')).join('|') === '2 onions|1 1/2 cups rice');
+
   await box.fill('Tea\nRefuse me\nJam');
-  await app.getByRole('button', { name: 'Add' }).click();
-  await app.getByRole('alert').waitFor();
-  ok('what was not added is kept', (await box.inputValue()) === 'Refuse me\nJam');
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('alert').waitFor();
+  ok('what was not added is kept', (await box.inputValue()) === 'Refuse me\nJam', await box.inputValue());
+  ok('only the chosen list is touched', calls.every((c) => c[2] === 'todo.shopping_list'));
 
-  await page.goto(url + '?p=widget.html');
-  await app.getByRole('checkbox', { name: 'Milk' }).click();
-  await app.getByRole('checkbox', { name: 'Eggs' }).waitFor();
-  ok('tile ticks an item', (await page.evaluate(() => JSON.stringify(calls))).includes('"status":"completed"'));
+  subs.forEach((s) => s.ws.close());
+  await page.getByText('Connecting…').waitFor();
+  items = [...items, { uid: 'z', summary: 'Added by voice', status: 'needs_action' }];
+  await page.getByText('Added by voice').waitFor();
+  ok('comes back after Home Assistant restarts', true);
+  items = []; push();
+  await page.getByText('Nothing to buy.').waitFor();
+  await page.screenshot({ path: lib + '/empty.png' });
+  ok('fits a small phone', await page.setViewportSize({ width: 340, height: 700 }).then(() => page.evaluate(() => document.documentElement.scrollWidth <= 340)));
 
-  for (const [fail, text] of [['To-do list entity not found: x', 'There is no shopping list'], ['unknown request', 'newer version of Haus Marks']]) {
-    await page.goto(url + '?fail=' + encodeURIComponent(fail));
-    await app.getByText(text).waitFor();
-    ok('explains: ' + fail, true);
-  }
-  await browser.close();
-  server.close();
+  await browser.close(); server.kill();
   console.log(bad ? bad + ' failed' : 'all passed');
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

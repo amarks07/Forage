@@ -1,36 +1,34 @@
 # forage
 
-One shopping list for the whole household. It runs inside [Haus Marks](https://github.com/amarks07/GlassHouseApp).
-The list itself is Home Assistant's `todo.shopping_list`, so phones, wall displays and voice assistants all see the
-same items. nibble, the recipes app, can add a recipe's ingredients to it.
+One shopping list for the whole household. forage runs on your own Home Assistant machine and uses Home Assistant's
+Shopping list, so every phone and wall display shows the same items and voice assistants can add to it.
 
-The whole app is plain HTML, CSS and JavaScript at the top of this repo, with no build step. GitHub Pages serves it from
-`main`, so a push to `main` updates forage everywhere it's installed.
+## Install
 
-**It needs a Haus Marks version with `GlassHouse.subscribeTodo`**
-([pull request 28](https://github.com/amarks07/GlassHouseApp/pull/28), newer than 2.3.3). On an older version the
-app says that Haus Marks needs an update.
+You need Home Assistant OS, because forage is a Home Assistant app (these used to be called add-ons).
 
-## Set up the list
+[![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Famarks07%2Fforage)
 
-1. **Home Assistant:** Settings → Devices & services → Add integration → **Shopping list**.
-2. **Haus Marks:** Settings → Apps → Add an app → From a link:
-   `https://amarks07.github.io/Forage/glasshouse-app.json`
-3. Use it as a tab, or as a dashboard tile (edit a dashboard → Add widget → App widget).
+1. Press the button above. Or in Home Assistant, open Settings → Apps → Install app, then the menu → Repositories, and add
+   `https://github.com/amarks07/forage`.
+2. Find **forage** in the list and press **Install**, then **Start**. Turn on **Show in sidebar**.
+3. Open forage. If Home Assistant doesn't have its Shopping list yet, press **Set it up for me**.
 
-## Let recipes add to it
+In [Haus Marks](https://github.com/amarks07/GlassHouseApp), pin it under Settings → Apps → Home Assistant panels.
 
-[nibble](https://github.com/amarks07/nibble), the recipes app, runs on claude.ai, so it reaches Home Assistant through a Claude connector.
+To use another to-do list, change `list` on forage's Configuration tab.
 
-1. Expose the list: Settings → Voice assistants → Expose → **Shopping list**.
-2. Add the **Model Context Protocol Server** integration. Home Assistant must be reachable from the internet over https.
-3. In Claude: Settings → Connectors → Add custom connector. Name it exactly **Home Assistant**. For the URL, use
-   `https://<your public address>/api/mcp/assist`. That address offers only what is exposed to voice assistants.
-4. In a recipe, choose **Add to shopping list**. Claude may ask you to allow it.
+## Update
 
-See [Home Assistant's guide](https://www.home-assistant.io/integrations/mcp_server/) for steps 2 and 3.
+Turn on **Auto update** in forage's Info tab, or press Update when Home Assistant offers it. Home Assistant only offers an
+update when `version` in `forage/config.yaml` goes up, so raise it with every change.
 
-## Work on it
+## How it works
 
-`npm install`, `npx playwright install chromium`, then `npm test`. The test plays the part of Haus Marks and Home Assistant.
-`glasshouse-sdk.js` is a copy of `public/glasshouse-sdk.js` in the Haus Marks repo; update it from there.
+`forage/server.mjs` serves the page in `forage/www/` and follows the list over Home Assistant's WebSocket. It has no
+dependencies. It only answers Home Assistant's own proxy, which checks that people are signed in, and it only touches the
+one list it's set to.
+
+## Test
+
+`npm install`, `npx playwright install chromium`, then `npm test`. Home Assistant is a stand-in.

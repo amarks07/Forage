@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>forage</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Finger+Paint&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top"><h1 id="brand" aria-label="forage"></h1><p id="count" aria-live="polite">Opening the list…</p></div>
+      <form id="form">
+        <textarea id="new" rows="1" aria-label="Add to the list" placeholder="Add an item, or paste several" enterkeyhint="done"></textarea>
+        <button>Add</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap">
+    <p class="msg" id="msg" role="alert" hidden></p>
+    <section id="missing" hidden>
+      <h2>Home Assistant doesn't have this list yet</h2>
+      <p id="missing-text"></p>
+      <button type="button" id="setup">Set it up for me</button>
+    </section>
+    <div id="empty" hidden><img src="icon.svg" alt="" width="150" height="150"><p>Nothing to buy.</p></div>
+    <ul class="list" id="open" aria-label="To buy"></ul>
+    <section id="done" hidden>
+      <div class="head"><h2>In the cart</h2><button type="button" class="quiet" id="clear">Clear these</button></div>
+      <ul class="list" id="bought" aria-label="In the cart"></ul>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
