@@ -18,7 +18,7 @@ const LIST = (() => {
 })();
 
 /* ---------- what the pages see ---------- */
-let state = { rev: 1, items: null, problem: 'connecting' };
+let state = { rev: Date.now(), items: null, problem: 'connecting' };
 let waiting = [];
 function set(next) {
   state = { ...state, ...next, rev: state.rev + 1 };
